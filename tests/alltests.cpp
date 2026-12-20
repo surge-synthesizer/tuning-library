@@ -1183,7 +1183,8 @@ TEST_CASE("Skipped Note and Root")
         REQUIRE(t.isMidiNoteMapped(60));
         REQUIRE(t.isMidiNoteMapped(69));
         REQUIRE(t.frequencyForMidiNote(69) == Approx(440.0).margin(0.01));
-        REQUIRE(t.frequencyForMidiNote(60) == Approx(246.9416506281).margin(0.01));
+        // Note 69 is degree 5 in this map (octave degree 7), so note 60 is 440 * 2^(-5/12)
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(329.6275569129).margin(0.01));
     }
 
     SECTION("Tuning from 59 throws")
@@ -1227,7 +1228,7 @@ TEST_CASE("Skipped Note and Root")
         auto t = Tunings::Tuning(s, k);
         REQUIRE(t.isMidiNoteMapped(60));
         REQUIRE(t.isMidiNoteMapped(69));
-        REQUIRE(t.frequencyForMidiNote(60) == Approx(246.9416506281).margin(0.01));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(329.6275569129).margin(0.01));
         REQUIRE(t.frequencyForMidiNote(69) == Approx(440.0).margin(0.01));
     }
 
@@ -1239,7 +1240,7 @@ TEST_CASE("Skipped Note and Root")
         t = t.withSkippedNotesInterpolated();
         REQUIRE(t.isMidiNoteMapped(60));
         REQUIRE(t.isMidiNoteMapped(69));
-        REQUIRE(t.frequencyForMidiNote(60) == Approx(246.9416506281).margin(0.01));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(329.6275569129).margin(0.01));
         REQUIRE(t.frequencyForMidiNote(69) == Approx(440.0).margin(0.01));
     }
 }
@@ -1368,6 +1369,285 @@ TEST_CASE("Surge 7822 non uniform mapping misses scale center")
         auto t = Tunings::Tuning(scale, map);
         REQUIRE(t.frequencyForMidiNote(60) == Approx(400.0));
         REQUIRE(t.frequencyForMidiNote(61) == Approx(418.2936581199));
+    }
+}
+
+TEST_CASE("KBM formal octave differs from mapping size (issue 68)")
+{
+    // 12edo with a four key mapping whose formal octave is degree 7. Each repeat of the
+    // mapping moves up by 7 scale degrees, as Scala does, not by a whole scale.
+    auto kbm68 = std::string("4\n0\n127\n60\n60\n261.625565\n7\n0\n2\n4\n5\n");
+    auto s = Tunings::evenTemperament12NoteScale();
+
+    SECTION("Matches the Scala reference table")
+    {
+        // Frequencies for notes 0 to 127 as rendered by Scala, from the issue
+        std::vector<double> scala = {
+            0.607670,      0.682086,      0.765616,      0.811142,      0.910476,
+            1.021975,      1.147128,      1.215340,      1.364173,      1.531232,
+            1.718750,      1.820952,      2.043950,      2.294256,      2.575215,
+            2.728346,      3.062464,      3.437500,      3.858463,      4.087899,
+            4.588512,      5.150431,      5.781163,      6.124929,      6.875000,
+            7.716927,      8.661957,      9.177024,      10.300861,     11.562326,
+            12.978272,     13.750000,     15.433853,     17.323914,     19.445436,
+            20.601722,     23.124651,     25.956544,     29.135235,     30.867706,
+            34.647829,     38.890873,     43.653529,     46.249303,     51.913087,
+            58.270470,     65.406391,     69.295658,     77.781746,     87.307058,
+            97.998859,     103.826174,    116.540940,    130.812783,    146.832384,
+            155.563492,    174.614116,    195.997718,    220.000000,    233.081881,
+            261.625565,    293.664768,    329.627557,    349.228231,    391.995436,
+            440.000000,    493.883301,    523.251131,    587.329536,    659.255114,
+            739.988845,    783.990872,    880.000000,    987.766603,    1108.730524,
+            1174.659072,   1318.510228,   1479.977691,   1661.218790,   1760.000000,
+            1975.533205,   2217.461048,   2489.015870,   2637.020455,   2959.955382,
+            3322.437581,   3729.310092,   3951.066410,   4434.922096,   4978.031740,
+            5587.651703,   5919.910763,   6644.875161,   7458.620184,   8372.018090,
+            8869.844191,   9956.063479,   11175.303406,  12543.853951,  13289.750323,
+            14917.240369,  16744.036179,  18794.545147,  19912.126958,  22350.606812,
+            25087.707903,  28160.000000,  29834.480737,  33488.072358,  37589.090293,
+            42192.327285,  44701.213623,  50175.415806,  56320.000000,  63217.062561,
+            66976.144717,  75178.180587,  84384.654570,  94718.572214,  100350.831611,
+            112640.000000, 126434.125122, 141917.507060, 150356.361174, 168769.309139,
+            189437.144428, 212636.005161, 225280.000000,
+        };
+        REQUIRE(scala.size() == 128);
+
+        auto t = Tunings::Tuning(s, Tunings::parseKBMData(kbm68));
+        for (int i = 0; i < 128; ++i)
+        {
+            INFO("Checking note " << i);
+            REQUIRE(t.frequencyForMidiNote(i) == Approx(scala[i]).margin(1e-6 * scala[i] + 1e-6));
+        }
+    }
+
+    SECTION("Notes either side of the root")
+    {
+        auto t = Tunings::Tuning(s, Tunings::parseKBMData(kbm68));
+        auto cents = [&t](int n)
+        { return 1200.0 * std::log2(t.frequencyForMidiNote(n) / 261.625565); };
+
+        REQUIRE(cents(60) == Approx(0).margin(1e-6));
+        REQUIRE(cents(65) == Approx(900).margin(1e-6));
+        REQUIRE(cents(59) == Approx(-200).margin(1e-6));
+        REQUIRE(cents(56) == Approx(-700).margin(1e-6));
+        REQUIRE(cents(52) == Approx(-1400).margin(1e-6));
+        REQUIRE(cents(72) == Approx(2100).margin(1e-6));
+    }
+
+    SECTION("Scale positions follow the Scala degrees")
+    {
+        auto t = Tunings::Tuning(s, Tunings::parseKBMData(kbm68));
+        int note = 52;
+        for (auto p : {10, 0, 2, 3, 5, 7, 9, 10, 0, 2, 4, 5, 7, 9, 11, 0, 2, 4, 6, 7})
+        {
+            INFO("Checking note " << note);
+            REQUIRE(t.scalePositionForMidiNote(note) == p);
+            note++;
+        }
+    }
+
+    SECTION("Tuning note away from the scale root")
+    {
+        // Note 69 is degree 16 (two repeats of 7, then mapping entry 2) and is tuned to 440
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n69\n440.0\n7\n0\n2\n4\n5\n");
+        auto t = Tunings::Tuning(s, k);
+        REQUIRE(t.frequencyForMidiNote(69) == Approx(440.0));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(440.0 * pow(2.0, -16.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(440.0 * pow(2.0, -18.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(72) == Approx(440.0 * pow(2.0, 5.0 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(60) == 0);
+        REQUIRE(t.scalePositionForMidiNote(69) == 4);
+        REQUIRE(t.scalePositionForMidiNote(59) == 10);
+    }
+
+    SECTION("Formal octave smaller than the mapping")
+    {
+        // Four keys, but each repeat only moves up 2 degrees
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n60\n261.625565\n2\n0\n1\n2\n3\n");
+        auto t = Tunings::Tuning(s, k);
+        int note = 56;
+        for (auto d : {-2, -1, 0, 1, 0, 1, 2, 3, 2, 3, 4, 5})
+        {
+            INFO("Checking note " << note);
+            REQUIRE(t.frequencyForMidiNote(note) ==
+                    Approx(261.625565 * pow(2.0, d / 12.0)).margin(1e-6));
+            note++;
+        }
+    }
+
+    SECTION("Formal octave equal to the mapping is unchanged")
+    {
+        // Seven keys repeating every 7 degrees just walks up the 12edo scale
+        auto k = Tunings::parseKBMData("7\n0\n127\n60\n60\n261.625565\n7\n0\n1\n2\n3\n4\n5\n6\n");
+        auto t = Tunings::Tuning(s, k);
+        auto et = Tunings::Tuning(s, Tunings::startScaleOnAndTuneNoteTo(60, 60, 261.625565));
+        for (int i = 0; i < 128; ++i)
+        {
+            INFO("Checking note " << i);
+            REQUIRE(t.frequencyForMidiNote(i) == Approx(et.frequencyForMidiNote(i)));
+        }
+    }
+
+    SECTION("Unmapped keys stay unmapped and the rest still step by 7")
+    {
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n60\n261.625565\n7\n0\nx\n4\n5\n");
+        auto t = Tunings::Tuning(s, k);
+        for (auto n : {53, 57, 61, 65, 69})
+        {
+            INFO("Checking note " << n);
+            REQUIRE(!t.isMidiNoteMapped(n));
+        }
+        REQUIRE(t.frequencyForMidiNote(62) == Approx(261.625565 * pow(2.0, 4.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(64) == Approx(261.625565 * pow(2.0, 7.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(66) == Approx(261.625565 * pow(2.0, 11.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(261.625565 * pow(2.0, -2.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(58) == Approx(261.625565 * pow(2.0, -3.0 / 12)));
+    }
+
+    SECTION("Uneven scale with the tuning note a few repeats up")
+    {
+        // A major scale (200 400 500 700 900 1100 1200 cents), mapping 0 1 3 4 with formal
+        // octave 6, scale root 60 and note 70 tuned to 400 Hz. Note 70 is entry 2 of repeat 2,
+        // degree 2 * 6 + 3 = 15, which is two octaves plus degree 1: 2600 cents above note 60.
+        auto ms = Tunings::parseSCLData("! major\nmajor\n7\n!\n200.0\n400.0\n500.0\n700.0\n"
+                                        "900.0\n1100.0\n1200.0\n");
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n70\n400.0\n6\n0\n1\n3\n4\n");
+        auto t = Tunings::Tuning(ms, k);
+        // note 60 is degree 0, at 0 cents
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(400.0 * pow(2.0, -2600.0 / 1200)));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(89.089872).margin(1e-6));
+        // note 61 is degree 1, at 200 cents
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(400.0 * pow(2.0, -2400.0 / 1200)));
+        // note 64 is degree 6, at 1100 cents
+        REQUIRE(t.frequencyForMidiNote(64) == Approx(400.0 * pow(2.0, -1500.0 / 1200)));
+        // note 59 is entry 3 of repeat -1, degree -6 + 4 = -2, which is 900 - 1200 = -300 cents
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(400.0 * pow(2.0, -2900.0 / 1200)));
+        REQUIRE(t.scalePositionForMidiNote(60) == 0);
+        REQUIRE(t.scalePositionForMidiNote(70) == 1);
+        REQUIRE(t.scalePositionForMidiNote(59) == 5);
+    }
+
+    SECTION("Tuning note exactly one repeat up")
+    {
+        // Note 64 is entry 0 of repeat 1, degree 7, so note 60 is 7 semitones below 440 Hz
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n64\n440.0\n7\n0\n2\n4\n5\n");
+        auto t = Tunings::Tuning(s, k);
+        REQUIRE(t.frequencyForMidiNote(64) == Approx(440.0));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(440.0 * pow(2.0, -7.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(293.664768).margin(1e-6));
+        REQUIRE(t.frequencyForMidiNote(65) == Approx(440.0 * pow(2.0, 2.0 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(64) == 7);
+        REQUIRE(t.scalePositionForMidiNote(60) == 0);
+    }
+
+    SECTION("Standard mapping tuned exactly one repeat up")
+    {
+        // Twelve keys, formal octave 12, note 72 at 440 Hz: an ordinary 12edo an octave down
+        auto k = Tunings::parseKBMData(
+            "12\n0\n127\n60\n72\n440.0\n12\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+        auto t = Tunings::Tuning(s, k);
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(220.0));
+        REQUIRE(t.frequencyForMidiNote(71) == Approx(440.0 * pow(2.0, -1.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(73) == Approx(440.0 * pow(2.0, 1.0 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(72) == 0);
+    }
+
+    SECTION("Tuning an unmapped key whose upper neighbour is in the next repeat")
+    {
+        // Key 3 is unmapped. Its neighbours are degree 4 below and entry 0 of the next repeat,
+        // degree 7, above, so note 63 sits at degree 5.5 and is tuned to 300 Hz
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n63\n300.0\n7\n0\n2\n4\nx\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(300.0 * pow(2.0, -5.5 / 12)));
+        REQUIRE(t.frequencyForMidiNote(62) == Approx(300.0 * pow(2.0, -1.5 / 12)));
+        REQUIRE(t.frequencyForMidiNote(64) == Approx(300.0 * pow(2.0, 1.5 / 12)));
+    }
+
+    SECTION("Tuning an unmapped key whose lower neighbour is the key just below")
+    {
+        // Key 0 is unmapped. The key just below is entry 3 of the repeat below, degree
+        // 5 - 7 = -2, and the key just above is degree 2, so note 60 sits at degree 0
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n60\n261.625565\n7\nx\n2\n4\n5\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(261.625565 * pow(2.0, 2.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(293.664768).margin(1e-6));
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(261.625565 * pow(2.0, -2.0 / 12)));
+        // note 65 is entry 1 of the next repeat, degree 7 + 2 = 9
+        REQUIRE(t.frequencyForMidiNote(65) == Approx(261.625565 * pow(2.0, 9.0 / 12)));
+    }
+
+    SECTION("Formal octave degree 0 keeps its existing behaviour")
+    {
+        // With formal octave degree 0 the mapping repeats every 4 keys and every 4 degrees. The
+        // tuning note 65 is outside the first window, so counting from the window at 64: note 64
+        // is degree 0 and note 65 degree 2, two semitones below 440 Hz.
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n65\n440.0\n0\n0\n2\n4\n5\n");
+        auto t = Tunings::Tuning(s, k);
+        REQUIRE(t.frequencyForMidiNote(65) == Approx(440.0));
+        REQUIRE(t.frequencyForMidiNote(64) == Approx(440.0 * pow(2.0, -2.0 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(64) == 0);
+        REQUIRE(t.scalePositionForMidiNote(65) == 2);
+        // note 60 is degree -4 from that window, 6 semitones below note 65
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(440.0 * pow(2.0, -6.0 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(60) == 8);
+    }
+
+    SECTION("Tuning an unmapped key")
+    {
+        // Note 70 is mapping entry 2 of the third repeat, which is unmapped. Its neighbours
+        // are degrees 14 + 2 and 14 + 5, so it sits at degree 17.5
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n70\n440.0\n7\n0\n2\nx\n5\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(70) == Approx(440.0));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(440.0 * pow(2.0, -17.5 / 12)));
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(440.0 * pow(2.0, -15.5 / 12)));
+        REQUIRE(t.scalePositionForMidiNote(61) == 2);
+    }
+
+    SECTION("Tuning an unmapped key whose neighbour is in the previous repeat")
+    {
+        // Key 0 is unmapped. Its lower neighbour is key 2 of the repeat below, which is
+        // degree 4 - 7 = -3, and its upper one is degree 2, so note 60 sits at degree -0.5
+        auto k = Tunings::parseKBMData("4\n0\n127\n60\n60\n261.625565\n7\nx\n2\n4\nx\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(261.625565 * pow(2.0, 2.5 / 12)));
+        REQUIRE(t.frequencyForMidiNote(62) == Approx(261.625565 * pow(2.0, 4.5 / 12)));
+        REQUIRE(t.frequencyForMidiNote(58) == Approx(261.625565 * pow(2.0, -2.5 / 12)));
+        REQUIRE(!t.isMidiNoteMapped(59));
+    }
+}
+
+TEST_CASE("Tuning an unmapped key in a standard mapping")
+{
+    auto s = Tunings::evenTemperament12NoteScale();
+
+    SECTION("Lower neighbour found by wrapping round the mapping")
+    {
+        // Key 0 is unmapped; its neighbours are degree 11 of the repeat below (-1) and degree 1
+        auto k = Tunings::parseKBMData(
+            "12\n0\n127\n60\n60\n261.625565\n12\nx\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(261.625565 * pow(2.0, -1.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(61) == Approx(261.625565 * pow(2.0, 1.0 / 12)));
+    }
+
+    SECTION("Neighbour on degree 0")
+    {
+        // Key 1 is unmapped; its neighbours are degrees 0 and 2, so note 61 sits at degree 1
+        auto k = Tunings::parseKBMData(
+            "12\n0\n127\n60\n61\n277.182631\n12\n0\nx\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(277.182631 * pow(2.0, -1.0 / 12)));
+        REQUIRE(t.frequencyForMidiNote(62) == Approx(277.182631 * pow(2.0, 1.0 / 12)));
+    }
+
+    SECTION("Empty mapping tuned below its root")
+    {
+        // No mapping: note 59 is degree -1 and is tuned directly
+        auto k = Tunings::parseKBMData("0\n0\n127\n60\n59\n246.941651\n0\n");
+        auto t = Tunings::Tuning(s, k, true);
+        REQUIRE(t.frequencyForMidiNote(59) == Approx(246.941651));
+        REQUIRE(t.frequencyForMidiNote(60) == Approx(246.941651 * pow(2.0, 1.0 / 12)));
     }
 }
 
