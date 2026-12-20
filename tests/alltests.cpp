@@ -553,7 +553,9 @@ TEST_CASE("KBM tuning constant note far outside the mapping")
     // distant one used to spin for billions of iterations rather than return.
     SECTION("a distant tuning constant note is reported, not chased")
     {
-        auto k = Tunings::parseKBMData("1\n0\n127\n60\n2000000000\n440.0\n12\n0\n");
+        // the reader rejects this note, but a mapping built in code can still carry it
+        auto k = Tunings::parseKBMData("1\n0\n127\n60\n60\n440.0\n12\n0\n");
+        k.tuningConstantNote = 2000000000;
         auto s = Tunings::evenTemperament12NoteScale();
         REQUIRE_THROWS_AS(Tunings::Tuning(s, k), Tunings::TuningError);
     }
@@ -562,6 +564,91 @@ TEST_CASE("KBM tuning constant note far outside the mapping")
     {
         auto k = Tunings::parseKBMData("1\n0\n127\n60\n127\n440.0\n12\n0\n");
         auto s = Tunings::evenTemperament12NoteScale();
+        REQUIRE_NOTHROW(Tunings::Tuning(s, k));
+    }
+}
+
+TEST_CASE("KBM values out of range")
+{
+    // map size, first, last, middle, reference, frequency, formal octave, then keys
+    auto kbm = [](const std::string &count, const std::string &first, const std::string &last,
+                  const std::string &middle, const std::string &reference, const std::string &freq,
+                  const std::string &degree, const std::string &keys)
+    {
+        return count + "\n" + first + "\n" + last + "\n" + middle + "\n" + reference + "\n" + freq +
+               "\n" + degree + "\n" + keys;
+    };
+
+    SECTION("values at the limits parse")
+    {
+        REQUIRE_NOTHROW(Tunings::parseKBMData(
+            kbm("1", "1024", "1024", "1024", "1024", "440.0", "32768", "32768\n")));
+        REQUIRE_NOTHROW(
+            Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "440.0", "12", "x\n")));
+    }
+
+    SECTION("notes past the limit are reported")
+    {
+        auto big = std::string("1025");
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", big, "127", "60", "60", "440.0", "12", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", big, "60", "60", "440.0", "12", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", "127", big, "60", "440.0", "12", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", "127", "60", big, "440.0", "12", "0\n")),
+            Tunings::TuningError);
+    }
+
+    SECTION("a huge middle note is reported, not overflowed")
+    {
+        REQUIRE_THROWS_AS(Tunings::parseKBMData(kbm("1", "0", "127", "2000000000", "2000000000",
+                                                    "440.0", "12", "0\n")),
+                          Tunings::TuningError);
+        REQUIRE_THROWS_AS(Tunings::parseKBMData(kbm("1", "0", "127", "99999999999999999999999",
+                                                    "60", "440.0", "12", "0\n")),
+                          Tunings::TuningError);
+    }
+
+    SECTION("sizes and degrees past the limit are reported")
+    {
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1025", "0", "127", "60", "60", "440.0", "12", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("x", "0", "127", "60", "60", "440.0", "12", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "440.0", "32769", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "440.0", "x", "0\n")),
+            Tunings::TuningError);
+        REQUIRE_THROWS_AS(
+            Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "440.0", "12", "32769\n")),
+            Tunings::TuningError);
+    }
+
+    SECTION("a reference frequency that is not a positive number is reported")
+    {
+        REQUIRE_THROWS_AS(Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "0", "12", "0\n")),
+                          Tunings::TuningError);
+        REQUIRE_THROWS_AS(Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "x", "12", "0\n")),
+                          Tunings::TuningError);
+        REQUIRE_THROWS_AS(Tunings::parseKBMData(kbm("1", "0", "127", "60", "60",
+                                                    std::string(400, '9') + ".0", "12", "0\n")),
+                          Tunings::TuningError);
+    }
+
+    SECTION("a large key still expands the scale without overflow")
+    {
+        // a one note scale expands 32768 times, the most a bounded key allows
+        auto k = Tunings::parseKBMData(kbm("1", "0", "127", "60", "60", "440.0", "1", "32768\n"));
+        auto s = Tunings::evenDivisionOfSpanByM(2, 1);
         REQUIRE_NOTHROW(Tunings::Tuning(s, k));
     }
 }
