@@ -398,6 +398,12 @@ inline KeyboardMapping readKBMStream(std::istream &inf)
     };
     parsePosition state = map_size;
 
+    // the tuning does int arithmetic on these, so keep file values well inside int
+    constexpr int maxNote{1024};
+    constexpr int maxMapSize{1024};
+    // keeps the scale expansion's rotations * octave degree inside int
+    constexpr int maxDegree{32768};
+
     int lineno = 0;
     while (getlineEndingIndependent(inf, line))
     {
@@ -433,35 +439,53 @@ inline KeyboardMapping readKBMStream(std::istream &inf)
             }
         }
 
-        int i = std::atoi(line.c_str());
-        double v = locale_atof(line.c_str());
+        // atoi is undefined when the digits overflow int
+        long long i = std::strtoll(line.c_str(), nullptr, 10);
+        // overflow fails the read, leaving inf on libc++ but DBL_MAX on libstdc++
+        double v = 0;
+        std::istringstream vs(line);
+        vs.imbue(std::locale("C"));
+        bool vRead = static_cast<bool>(vs >> v);
+
+        auto bounded = [&](const char *what, long long lo, long long hi) -> int
+        {
+            if (i < lo || i > hi)
+                throw TuningError("Invalid " + std::string(what) + " on line " +
+                                  std::to_string(lineno) + ". line='" + line +
+                                  "'. It must be between " + std::to_string(lo) + " and " +
+                                  std::to_string(hi) + ".");
+            return (int)i;
+        };
 
         switch (state)
         {
         case map_size:
-            res.count = i;
+            res.count = bounded("map size", 0, maxMapSize);
             break;
         case first_midi:
-            res.firstMidi = i;
+            res.firstMidi = bounded("first midi note", -maxNote, maxNote);
             break;
         case last_midi:
-            res.lastMidi = i;
+            res.lastMidi = bounded("last midi note", -maxNote, maxNote);
             break;
         case middle:
-            res.middleNote = i;
+            res.middleNote = bounded("middle note", -maxNote, maxNote);
             break;
         case reference:
-            res.tuningConstantNote = i;
+            res.tuningConstantNote = bounded("reference note", -maxNote, maxNote);
             break;
         case freq:
+            if (!vRead || !(v > 0) || !std::isfinite(v))
+                throw TuningError("Invalid reference frequency on line " + std::to_string(lineno) +
+                                  ". line='" + line + "'. It must be a positive number.");
             res.tuningFrequency = v;
             res.tuningPitch = res.tuningFrequency / MIDI_0_FREQ;
             break;
         case degree:
-            res.octaveDegrees = i;
+            res.octaveDegrees = bounded("formal octave degree", 0, maxDegree);
             break;
         case keys:
-            res.keys.push_back(i);
+            res.keys.push_back(bounded("mapping entry", -1, maxDegree));
             if ((int)res.keys.size() == res.count)
                 state = trailing;
             break;
