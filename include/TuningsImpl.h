@@ -163,7 +163,8 @@ inline Scale readSCLStream(std::istream &inf)
                 nameCandidate.remove_suffix(1);
             }
 
-            if (!nameCandidate.empty())
+            // an ASCL directive is not a name
+            if (!nameCandidate.empty() && !nameCandidate.starts_with("@ABL"))
             {
                 res.name = std::string(nameCandidate);
             }
@@ -1237,6 +1238,11 @@ inline double AbletonScale::centsForScalePosition(int scalePosition)
 inline AbletonScale readASCLFile(const std::string &fname)
 {
     return readASCLFile<std::string>(fname);
+}
+
+inline AbletonScale readASCLFile(const char *fname)
+{
+    return readASCLFile<std::string>(std::string(fname));
 }
 
 inline AbletonScale readASCLFile(const StreamablePath auto &path)
