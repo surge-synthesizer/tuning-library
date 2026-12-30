@@ -2,6 +2,7 @@
 #include "catch2.hpp"
 
 #include "Tunings.h"
+#include <filesystem>
 #include <iomanip>
 #include <vector>
 #include <locale>
@@ -14,7 +15,10 @@
 ** few known tunings across the whole spectrun
 */
 
-std::string testFile(std::string fn) { return std::string("tests/data/") + fn; }
+std::filesystem::path testFile(const std::string &fn)
+{
+    return std::filesystem::path("tests/data") / fn;
+}
 
 std::vector<std::string> testSCLs()
 {
@@ -680,13 +684,13 @@ TEST_CASE("Exceptions and Bad Files")
 {
     SECTION("Read Non-present files")
     {
-        REQUIRE_THROWS_AS(Tunings::readSCLFile("blahlfdsfds"), Tunings::TuningError);
-        REQUIRE_THROWS_AS(Tunings::readKBMFile("blahlfdsfds"), Tunings::TuningError);
+        REQUIRE_THROWS_AS(Tunings::readSCLFile<std::string>("blahlfdsfds"), Tunings::TuningError);
+        REQUIRE_THROWS_AS(Tunings::readKBMFile<std::string>("blahlfdsfds"), Tunings::TuningError);
 
         // Lets make sure what is reasonable
         try
         {
-            Tunings::readSCLFile("MISSING");
+            Tunings::readSCLFile<std::string>("MISSING");
         }
         catch (const Tunings::TuningError &e)
         {
@@ -695,7 +699,7 @@ TEST_CASE("Exceptions and Bad Files")
 
         try
         {
-            Tunings::readKBMFile("MISSING");
+            Tunings::readKBMFile<std::string>("MISSING");
         }
         catch (const Tunings::TuningError &e)
         {
@@ -1789,6 +1793,25 @@ TEST_CASE("Loading Ableton scales")
         // leave the library by a route callers do not catch.
         REQUIRE_THROWS_AS(Tunings::readASCLFile(testFile("bad/bad-reference-pitch.ascl")),
                           Tunings::TuningError);
+    }
+
+    SECTION("ASCL name matches SCL name")
+    {
+        auto fn = testFile("rast.ascl");
+        auto s = Tunings::readASCLFile(fn);
+        REQUIRE(s.scale.name == "Rast 1 - Egypt mid 20th.ascl");
+        REQUIRE(s.scale.name == Tunings::readSCLFile(fn).name);
+        REQUIRE(s.scale.name == Tunings::readASCLFile<std::string>(fn.string()).scale.name);
+    }
+
+    SECTION("ASCL directive is not used as the name")
+    {
+        auto fn = testFile("no-name-comment.ascl");
+        auto s = Tunings::readASCLFile(fn);
+        REQUIRE(s.scale.name == "no-name-comment");
+        REQUIRE(s.notationMapping.count == 2);
+        REQUIRE(Tunings::readSCLFile(fn).name == "no-name-comment");
+        REQUIRE(Tunings::readASCLFile<std::string>(fn.string()).scale.name == "no-name-comment");
     }
 
     SECTION("Tuning read with ASCL")

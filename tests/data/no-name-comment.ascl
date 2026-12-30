@@ -1,0 +1,7 @@
+! @ABL NOTE_NAMES C "F♯"
+Two equal divisions of an octave, with no name comment
+ 2
+!
+ 600.
+ 2/1
+! @ABL REFERENCE_PITCH 3 0 261.6256

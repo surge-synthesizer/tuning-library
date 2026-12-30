@@ -271,9 +271,15 @@ KeyboardMapping startScaleOnAndTuneNoteTo(int scaleStart, int midiNote, double f
 AbletonScale readASCLStream(std::istream &inf);
 
 /**
- * readASCLFile returns an AbletonScale from the ASCL file in fname
+ * readASCLFile returns an AbletonScale from the ASCL file in path. As with readSCLFile,
+ * scale.name is the leading name comment, or the file stem if there is none
  */
-AbletonScale readASCLFile(std::string fname);
+AbletonScale readASCLFile(const StreamablePath auto &path);
+
+[[deprecated("readASCLFile(const std::string&) is unsafe, use path type instead")]]
+AbletonScale readASCLFile(const std::string &fname);
+[[deprecated("readASCLFile(const char*) is unsafe, use path type instead")]]
+AbletonScale readASCLFile(const char *fname);
 
 /**
  * parseASCLData returns an AbletonScale from the ASCL file contents in memory
